@@ -1,12 +1,27 @@
-#Build docker
-docker build -t <<registry path>>/vertigo-analytics-server:<<version>> .
+# vertigo-analytics-server Docker image
 
-#tag version if not in build
-#docker image tag <<image id>> <<registry path>>/vertigo-analytics-server:<<version>>
+Content of the image : see `../README.md` (§2). The jar name contains the version, on purpose : the image cannot embed another version by mistake.
 
-#login 
-docker login --username <<Myuser_NAME>> --password <<harbor cli secret>> <<registry dns>>
+## Build
 
-#Push image
-docker image push <<registry path>>/vertigo-analytics-server:<<version>>
+```sh
+# from the repository root
+mvn package
+cp target/vertigo-analytics-server-<version>-jar-with-dependencies.jar docker/bin/
+# replace the jar name (old version) in docker/Dockerfile and docker/bin/start.sh, remove the old jar from docker/bin/
+cd docker
+docker build -t <registry>/vertigo-analytics-server:<version> .
+```
 
+## Publish
+
+```sh
+docker login <registry>
+docker image push <registry>/vertigo-analytics-server:<version>
+```
+
+Never push `latest` without moving it on purpose : on Docker Hub (`vertigoio/vertigo-analytics-server`) it still points to 0.9.2.
+
+## Local development stack
+
+`devDependencies/` starts InfluxDB, Tempo and Grafana (with the Vertigo dashboard) for development : see the header of `devDependencies/docker-compose.yml`.

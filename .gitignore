@@ -9,5 +9,5 @@ target/
 .factorypath
 .vscode/
 *.log
-**/tempo/data/**
 /bin/
+.env

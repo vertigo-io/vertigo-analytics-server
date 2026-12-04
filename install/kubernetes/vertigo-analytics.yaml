@@ -1,0 +1,228 @@
+# vertigo-analytics-server on Kubernetes : InfluxDB 2.x + analytics server (see README.md, §5.2)
+#
+# Before applying, create the secret (in the target namespace) :
+#   kubectl create secret generic vertigo-analytics-influxdb \
+#     --from-literal=admin-password="$(openssl rand -hex 32)" \
+#     --from-literal=admin-token="$(openssl rand -hex 32)"
+# then : kubectl apply -f vertigo-analytics.yaml
+#
+# Grafana is not included : give its pod the label vertigo-analytics/influxdb-client: "true"
+# to let it reach InfluxDB through the NetworkPolicy below.
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: influxdb
+  labels:
+    app.kubernetes.io/name: influxdb
+    app.kubernetes.io/part-of: vertigo-analytics
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: influxdb
+  ports:
+  - name: http
+    port: 8086
+    targetPort: http
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: influxdb
+  labels:
+    app.kubernetes.io/name: influxdb
+    app.kubernetes.io/part-of: vertigo-analytics
+spec:
+  serviceName: influxdb
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: influxdb
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: influxdb
+        app.kubernetes.io/part-of: vertigo-analytics
+    spec:
+      containers:
+      - name: influxdb
+        image: influxdb:2.7
+        env:
+        - name: DOCKER_INFLUXDB_INIT_MODE
+          value: setup
+        - name: DOCKER_INFLUXDB_INIT_USERNAME
+          value: admin
+        - name: DOCKER_INFLUXDB_INIT_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: vertigo-analytics-influxdb
+              key: admin-password
+        - name: DOCKER_INFLUXDB_INIT_ORG
+          value: vertigo
+        - name: DOCKER_INFLUXDB_INIT_BUCKET
+          value: init # required by the setup mode ; the server creates one bucket per application
+        - name: DOCKER_INFLUXDB_INIT_ADMIN_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: vertigo-analytics-influxdb
+              key: admin-token
+        ports:
+        - name: http
+          containerPort: 8086
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: http
+          periodSeconds: 5
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            memory: 1Gi
+        volumeMounts:
+        - name: data
+          mountPath: /var/lib/influxdb2
+  volumeClaimTemplates:
+  - metadata:
+      name: data
+    spec:
+      accessModes: ["ReadWriteOnce"]
+      resources:
+        requests:
+          storage: 5Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vertigo-analytics-server
+  labels:
+    app.kubernetes.io/name: vertigo-analytics-server
+    app.kubernetes.io/part-of: vertigo-analytics
+spec:
+  # ClusterIP for applications in the cluster. For applications outside the cluster use NodePort :
+  # nodePort 30563 is accepted by the Vertigo connector as the JSON port (4563 + 26000).
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: vertigo-analytics-server
+  ports:
+  - name: vertigo-json
+    port: 4563
+    targetPort: vertigo-json
+  # - name: vertigo        # Java serialized, only for applications configured with jsonLayout=false
+  #   port: 4562
+  #   targetPort: vertigo
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vertigo-analytics-server
+  labels:
+    app.kubernetes.io/name: vertigo-analytics-server
+    app.kubernetes.io/part-of: vertigo-analytics
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: vertigo-analytics-server
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: vertigo-analytics-server
+        app.kubernetes.io/part-of: vertigo-analytics
+        vertigo-analytics/influxdb-client: "true"
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+      initContainers:
+      # the server must not start before InfluxDB is ready (otherwise its InfluxDB appenders are not created)
+      - name: wait-influxdb
+        image: busybox:1.36
+        command: ["sh", "-c", "until wget -q -O /dev/null http://influxdb:8086/health; do echo waiting for influxdb; sleep 3; done"]
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+      containers:
+      - name: vertigo-analytics-server
+        image: vertigoio/vertigo-analytics-server:0.14.0
+        env:
+        - name: INFLUXDB_URL
+          value: http://influxdb:8086
+        - name: INFLUXDB_ORG
+          value: vertigo
+        - name: INFLUXDB_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: vertigo-analytics-influxdb
+              key: admin-token # or a dedicated token, see README.md §1
+        - name: JAVA_TOOL_OPTIONS
+          value: -XX:MaxRAMPercentage=75
+        ports:
+        - name: vertigo-json
+          containerPort: 4563
+        - name: vertigo
+          containerPort: 4562
+        readinessProbe:
+          tcpSocket:
+            port: vertigo-json
+          periodSeconds: 10
+        livenessProbe:
+          tcpSocket:
+            port: vertigo-json
+          initialDelaySeconds: 60
+          periodSeconds: 30
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            memory: 512Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+      volumes:
+      - name: tmp
+        emptyDir: {}
+---
+# Only the analytics ports are reachable on the server pod (0.14.0 also listens on the unused HTTP port 7000)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: vertigo-analytics-server
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: vertigo-analytics-server
+  policyTypes: ["Ingress"]
+  ingress:
+  - ports:
+    - port: 4563
+      protocol: TCP
+    - port: 4562
+      protocol: TCP
+---
+# InfluxDB is reachable only by the server and the pods labelled vertigo-analytics/influxdb-client: "true"
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: influxdb
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: influxdb
+  policyTypes: ["Ingress"]
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          vertigo-analytics/influxdb-client: "true"
+    ports:
+    - port: 8086
+      protocol: TCP
