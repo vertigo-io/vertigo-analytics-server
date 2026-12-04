@@ -8,6 +8,7 @@ distributor:
     jaeger:
       protocols:
         grpc:
+          endpoint: 0.0.0.0:14250 # TempoProcess appender (TEMPO_URL)
 
 ingester:
   trace_idle_period: 10s
@@ -22,13 +23,11 @@ storage:
   trace:
     backend: local
     wal:
-      path: /tmp/tempo/wal
+      path: /var/tempo/wal
       #bloom_filter_false_positive: .05
       #index_downsample: 10
     local:
-      path: /tmp/tempo/blocks
+      path: /var/tempo/blocks
     pool:
       max_workers: 100
       queue_depth: 10000
-
-search_enabled: true

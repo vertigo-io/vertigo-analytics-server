@@ -1,49 +1,64 @@
-version: '3.5'
-
-# docker-compose example file
+# Development dependencies of vertigo-analytics-server : InfluxDB, Tempo and Grafana.
+# The server itself runs from the IDE (main class io.vertigo.analytics.server.AnalyticsServerStarter, arguments
+# "log4j2json-gz 4563 docker/conf/log4j2.xml", see README.md §7), with INFLUXDB_URL=http://localhost:8086
+# and INFLUXDB_TOKEN set to the token below.
 #
-# Passwords / API key can be, for example, generated locally with :
-#   < /dev/urandom tr -dc _A-Z-a-z-0-9 | head -c${1:-32};echo;
-
-services:  
+# DEVELOPMENT ONLY : the default credentials below are public. Override them with a .env file
+# (INFLUXDB_PASSWORD, INFLUXDB_TOKEN, GRAFANA_ADMIN_PASSWORD) on any shared machine.
+#
+# Usage : docker compose up -d   (from this directory)
+#   InfluxDB http://localhost:8086 (admin / INFLUXDB_PASSWORD), Grafana http://localhost:3000 (admin / GRAFANA_ADMIN_PASSWORD)
+services:
   influxdb:
     image: influxdb:2.7
     environment:
       - DOCKER_INFLUXDB_INIT_MODE=setup
-      - DOCKER_INFLUXDB_INIT_USERNAME=vertigo
-      - DOCKER_INFLUXDB_INIT_PASSWORD=vertigo-password
+      - DOCKER_INFLUXDB_INIT_USERNAME=admin
+      - DOCKER_INFLUXDB_INIT_PASSWORD=${INFLUXDB_PASSWORD:-vertigo-password}
       - DOCKER_INFLUXDB_INIT_ORG=vertigo
-      - DOCKER_INFLUXDB_INIT_BUCKET=myApp
-      - DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=is4DQpHF8XkvNJRm5KNJOtjlKIpfVc2G
-    ports: 
+      - DOCKER_INFLUXDB_INIT_BUCKET=init
+      - DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=${INFLUXDB_TOKEN:-is4DQpHF8XkvNJRm5KNJOtjlKIpfVc2G}
+    ports:
       - "8086:8086"
     volumes:
       - influxdb_data:/var/lib/influxdb2
+    healthcheck:
+      test: ["CMD", "influx", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
     restart: unless-stopped
+
   tempo:
-    image: grafana/tempo
+    image: grafana/tempo:2.6.1
     command: ["-config.file=/etc/tempo.yaml"]
     volumes:
       - ./tempo/tempo-local.yaml:/etc/tempo.yaml
-      - ./tempo/data:/tmp/tempo
-    restart: unless-stopped  
+      - tempo_data:/var/tempo
     ports:
-      - "14250:14250"
-      - "3100:3100"
+      - "14250:14250" # jaeger grpc receiver, for the TempoProcess appender
+      - "3100:3100"   # Tempo API, used by Grafana
+    restart: unless-stopped
+
   grafana:
     image: grafana/grafana:10.1.5-ubuntu
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-password}
+      - INFLUXDB_TOKEN=${INFLUXDB_TOKEN:-is4DQpHF8XkvNJRm5KNJOtjlKIpfVc2G} # used by the provisioned datasource
     volumes:
       - ./grafana/datasources:/etc/grafana/provisioning/datasources
       - ./grafana/dashboards-provisioning:/etc/grafana/provisioning/dashboards
-      - ./grafana/dashboards/Dashboard-Vertigo.json:/var/lib/grafana/dashboards/Dashboard-Vertigo.json
-    environment:
-      - GF_SECURITY_ADMIN_USER=admin
-      - GF_SECURITY_ADMIN_PASSWORD=password
-      - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
+      - ./grafana/dashboards:/var/lib/grafana/dashboards
     ports:
       - "3000:3000"
     depends_on:
-      - tempo-query
+      influxdb:
+        condition: service_healthy
+      tempo:
+        condition: service_started
+    restart: unless-stopped
 
 volumes:
   influxdb_data:
+  tempo_data:

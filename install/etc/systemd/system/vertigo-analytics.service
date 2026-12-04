@@ -1,0 +1,24 @@
+# Systemd unit file for vertigo-analytics-server
+# Install :
+#   /opt/vertigo-analytics/bin/vertigo-analytics-server.jar   (link to docker/bin/vertigo-analytics-server-<version>-jar-with-dependencies.jar, see README.md §5.3)
+#   /opt/vertigo-analytics/conf/log4j2.xml                     (docker/conf/log4j2.xml)
+#   /etc/vertigo-analytics/analytics.env                       (install/etc/vertigo-analytics/analytics.env.sample, chmod 600)
+# then : systemctl daemon-reload && systemctl enable --now vertigo-analytics
+[Unit]
+Description=Vertigo analytics server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=analytics
+Group=analytics
+EnvironmentFile=/etc/vertigo-analytics/analytics.env
+# InfluxDB must be reachable at startup (otherwise the InfluxDB appenders are not created) : wait up to 60s, else fail and restart
+ExecStartPre=/usr/bin/curl -sf -o /dev/null --retry 12 --retry-delay 5 --retry-connrefused ${INFLUXDB_URL}/health
+ExecStart=/usr/bin/java -Djava.awt.headless=true -cp /opt/vertigo-analytics/bin/vertigo-analytics-server.jar io.vertigo.analytics.server.AnalyticsServerStarter log4j2json-gz 4563 /opt/vertigo-analytics/conf/log4j2.xml log4j2 4562 /opt/vertigo-analytics/conf/log4j2.xml
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

@@ -1,57 +1,67 @@
-version: '3.5'
-
-# docker-compose example file
+# vertigo-analytics-server : InfluxDB + analytics server + Grafana (see README.md, §5.1)
 #
-# Passwords / API key can be, for example, generated locally with :
-#   < /dev/urandom tr -dc _A-Z-a-z-0-9 | head -c${1:-32};echo;
-
-services:  
+# Secrets are read from a .env file next to this file (never commit it) :
+#   INFLUXDB_PASSWORD=...         InfluxDB admin password
+#   INFLUXDB_TOKEN=...            InfluxDB admin token, also used by the server and Grafana here
+#   GRAFANA_ADMIN_PASSWORD=...
+# Generate each value with : openssl rand -hex 32
+#
+# Usage : docker compose -f docker-compose.sample.yml up -d
+services:
   influxdb:
     image: influxdb:2.7
     environment:
       - DOCKER_INFLUXDB_INIT_MODE=setup
-      - DOCKER_INFLUXDB_INIT_USERNAME=vertigo
-      - DOCKER_INFLUXDB_INIT_PASSWORD=vertigo-password
+      - DOCKER_INFLUXDB_INIT_USERNAME=admin
+      - DOCKER_INFLUXDB_INIT_PASSWORD=${INFLUXDB_PASSWORD:?set INFLUXDB_PASSWORD in .env}
       - DOCKER_INFLUXDB_INIT_ORG=vertigo
-      - DOCKER_INFLUXDB_INIT_BUCKET=myApp
-      - DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=is4DQpHF8XkvNJRm5KNJOtjlKIpfVc2G
-    ports: 
-      - "8086:8086"
-    restart: unless-stopped
-  tempo:
-    image: grafana/tempo
-    command: ["-config.file=/etc/tempo.yaml"]
-    volumes:
-      - ./tempo/tempo-local.yaml:/etc/tempo.yaml
-      - ./tempo/data:/tmp/tempo
-    restart: unless-stopped  
+      # required by the setup mode ; the server creates one bucket per application
+      - DOCKER_INFLUXDB_INIT_BUCKET=init
+      - DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=${INFLUXDB_TOKEN:?set INFLUXDB_TOKEN in .env}
     ports:
-      - "14250:14250"
-      - "3100:3100"
+      - "127.0.0.1:8086:8086" # InfluxDB UI and API, local access only
+    volumes:
+      - influxdb_data:/var/lib/influxdb2
+    healthcheck:
+      # answers on 8086 only once the initial setup (org, token) is done
+      test: ["CMD", "influx", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+    restart: unless-stopped
+
   analytics:
-    image: vertigoio/vertigo-analytics-server
+    image: vertigoio/vertigo-analytics-server:0.14.0
     environment:
       - INFLUXDB_URL=http://influxdb:8086
-      - INFLUXDB_TOKEN=is4DQpHF8XkvNJRm5KNJOtjlKIpfVc2G
-    depends_on:
-      - influxdb
-      - tempo
+      - INFLUXDB_TOKEN=${INFLUXDB_TOKEN}
+      - INFLUXDB_ORG=vertigo
     ports:
-      - "4562:4562"
+      - "4563:4563" # JSON + gzip, default of Vertigo applications
+      # - "4562:4562" # Java serialized : only for applications configured with jsonLayout=false
+    depends_on:
+      influxdb:
+        condition: service_healthy # the server must not start before InfluxDB is ready
     restart: unless-stopped
+
   grafana:
-    image: grafana/grafana:10.1.2-ubuntu
-    volumes:
-      - ./grafana/datasources:/etc/grafana/provisioning/datasources
-      - ./grafana/dashboards-provisioning:/etc/grafana/provisioning/dashboards
-      - ./grafana/dashboards/Dashboard-Vertigo.json:/var/lib/grafana/dashboards/Dashboard-Vertigo.json
+    image: grafana/grafana:10.1.5-ubuntu
     environment:
       - GF_SECURITY_ADMIN_USER=admin
-      - GF_SECURITY_ADMIN_PASSWORD=password
-      - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      - INFLUXDB_TOKEN=${INFLUXDB_TOKEN} # used by the provisioned datasource
+    volumes:
+      - ./docker/devDependencies/grafana/datasources/influxdb.yml:/etc/grafana/provisioning/datasources/influxdb.yml
+      - ./docker/devDependencies/grafana/dashboards-provisioning:/etc/grafana/provisioning/dashboards
+      - ./docker/devDependencies/grafana/dashboards:/var/lib/grafana/dashboards
+      - grafana_data:/var/lib/grafana
     ports:
       - "3000:3000"
     depends_on:
-      - influxdb
-      - tempo
-      - analytics
+      influxdb:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  influxdb_data:
+  grafana_data:
