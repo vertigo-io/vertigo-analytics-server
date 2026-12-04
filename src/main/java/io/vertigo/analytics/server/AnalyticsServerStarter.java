@@ -14,7 +14,6 @@ import org.apache.logging.log4j.server.AnalyticsTcpSocketServer;
 import org.apache.logging.log4j.server.TcpSocketServer;
 
 import io.kinetix.analytics.server.AnalyticsTcpServer;
-import io.vertigo.analytics.server.feeders.influxdb.http.HttpProcessInflux;
 import io.vertigo.commons.CommonsFeatures;
 import io.vertigo.connectors.influxdb.InfluxDbFeatures;
 import io.vertigo.connectors.javalin.JavalinFeatures;
@@ -43,10 +42,9 @@ public class AnalyticsServerStarter {
 	 * @throws StoreConfigurationException
 	 */
 	public static void main(final String[] args) throws NumberFormatException, IOException, StoreConfigurationException {
-		if (args.length == 0 && args.length % 3 != 0) {
+		if (args.length == 0 || args.length % 3 != 0) {
 			throw new RuntimeException("You must provide three params : <type of server> <port> <configUrl>");
 		}
-		boolean isLog4jEnabled = false;
 		// all good
 		for (int i = 0; i < (int) Math.floor(args.length / 3); i++) {
 			final String port = args[i * 3 + 1];
@@ -56,25 +54,21 @@ public class AnalyticsServerStarter {
 					Configurator.initialize("definedLog4jContext", AnalyticsServerStarter.class.getClassLoader(), configFile);
 					final TcpSocketServer javaSerializedTcpSocketServer = AnalyticsTcpSocketServer.createSerializedSocketServer(Integer.parseInt(port), false);
 					javaSerializedTcpSocketServer.startNewThread();
-					isLog4jEnabled = true;
 					break;
 				case "log4j2-gz":
 					Configurator.initialize("definedLog4jContext", AnalyticsServerStarter.class.getClassLoader(), configFile);
 					final TcpSocketServer javaSerializedCompressedTcpSocketServer = AnalyticsTcpSocketServer.createSerializedSocketServer(Integer.parseInt(port), true);
 					javaSerializedCompressedTcpSocketServer.startNewThread();
-					isLog4jEnabled = true;
 					break;
 				case "log4j2json":
 					Configurator.initialize("definedLog4jContext", AnalyticsServerStarter.class.getClassLoader(), configFile);
 					final TcpSocketServer jsonTcpSocketServer = AnalyticsTcpSocketServer.createJsonSocketServer(Integer.parseInt(port), false);
 					jsonTcpSocketServer.startNewThread();
-					isLog4jEnabled = true;
 					break;
 				case "log4j2json-gz":
 					Configurator.initialize("definedLog4jContext", AnalyticsServerStarter.class.getClassLoader(), configFile);
 					final TcpSocketServer jsonCompressedTcpSocketServer = AnalyticsTcpSocketServer.createJsonSocketServer(Integer.parseInt(port), true);
 					jsonCompressedTcpSocketServer.startNewThread();
-					isLog4jEnabled = true;
 					break;
 				case "log4j2jsonSsl":
 					Configurator.initialize("definedLog4jContext", AnalyticsServerStarter.class.getClassLoader(), configFile);
@@ -90,7 +84,6 @@ public class AnalyticsServerStarter {
 									false),
 							true);
 					jsonSSlTcpSocketServer.startNewThread();
-					isLog4jEnabled = true;
 					break;
 				case "log4net":
 					Configurator.initialize("definedLog4netContext", AnalyticsServerStarter.class.getClassLoader(), configFile);
@@ -110,11 +103,6 @@ public class AnalyticsServerStarter {
 					break;
 			}
 		}
-		// at least one is started
-		if (isLog4jEnabled) {
-			HttpProcessInflux.start();
-		}
-
 	}
 
 	private static NodeConfig buildNodeConfig(final String port) {
