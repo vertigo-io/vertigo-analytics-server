@@ -10,8 +10,24 @@
 		<maven.compiler.source>17</maven.compiler.source>
 		<maven.compiler.target>17</maven.compiler.target>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<vertigo.version>4.1.0</vertigo.version>
+		<vertigo.version>4.4.1</vertigo.version>
 	</properties>
+
+	<dependencyManagement>
+		<dependencies>
+			<!-- security fixes of transitive dependencies used only by the localUi listener (vertigo-dashboard) -->
+			<dependency>
+				<groupId>org.freemarker</groupId>
+				<artifactId>freemarker</artifactId>
+				<version>2.3.35</version>
+			</dependency>
+			<dependency>
+				<groupId>org.json</groupId>
+				<artifactId>json</artifactId>
+				<version>20260719</version>
+			</dependency>
+		</dependencies>
+	</dependencyManagement>
 
 	<dependencies>
 		<dependency>
@@ -37,12 +53,12 @@
 		<dependency>
 			<groupId>com.fasterxml.jackson.core</groupId>
 			<artifactId>jackson-core</artifactId>
-			<version>2.16.1</version> <!-- version for spring -->
+			<version>2.21.7</version> <!-- parses the JSON received by the log4j2json listeners : keep it up to date -->
 		</dependency>
 		<dependency>
 			<groupId>com.fasterxml.jackson.core</groupId>
 			<artifactId>jackson-databind</artifactId>
-			<version>2.16.1</version>
+			<version>2.21.7</version>
 		</dependency>
 		
         <dependency>
@@ -68,15 +84,16 @@
 		</dependency>
 		
 		
+		<!-- localUi listener only. 11.0.26 is the last public Jetty 11 (end of community support) -->
 		<dependency>
 			<groupId>org.eclipse.jetty</groupId>
 			<artifactId>jetty-server</artifactId>
-			<version>11.0.20</version>
+			<version>11.0.26</version>
 		</dependency>
 		<dependency>
 			<groupId>org.eclipse.jetty.websocket</groupId>
 			<artifactId>websocket-jetty-server</artifactId>
-			<version>11.0.20</version>
+			<version>11.0.26</version>
 		</dependency>
 	</dependencies>
 
