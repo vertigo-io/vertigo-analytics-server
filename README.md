@@ -22,7 +22,7 @@ Contents: [Version](#version) · [1. Prerequisites](#1-prerequisites) · [2. Ima
 
 This guide describes **0.14.0**, the latest published version: image `vertigoio/vertigo-analytics-server:0.14.0`, jar `docker/bin/vertigo-analytics-server-0.14.0-jar-with-dependencies.jar`. The changes not yet published are listed in `CHANGELOG.md`.
 
-- **Always pin the version.** The `latest` tag of the image still points to 0.9.2 (December 2022).
+- **Always pin the version.** The `latest` tag of the image is moved by hand at each release (it points to 0.14.0, and pointed to 0.9.2 until December 2026): an installation using it may change version when restarted.
 - Git tags `v1.13.1` and `v1.14.0` are versions 0.13.1 and 0.14.0 (typo in the tag names).
 
 Known issues of 0.14.0:

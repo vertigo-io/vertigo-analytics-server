@@ -18,9 +18,11 @@ docker build -t <registry>/vertigo-analytics-server:<version> .
 ```sh
 docker login <registry>
 docker image push <registry>/vertigo-analytics-server:<version>
+# then move latest to this version (copies the manifest in the registry, nothing is downloaded)
+docker buildx imagetools create -t <registry>/vertigo-analytics-server:latest <registry>/vertigo-analytics-server:<version>
 ```
 
-Never push `latest` without moving it on purpose : on Docker Hub (`vertigoio/vertigo-analytics-server`) it still points to 0.9.2.
+`latest` is not moved automatically : move it for each published version, never for a test image. On Docker Hub (`vertigoio/vertigo-analytics-server`) it points to 0.14.0.
 
 ## Local development stack
 
