@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.14.1 (not published)
+## 0.14.1 (December 2026)
+
+Image `vertigoio/vertigo-analytics-server:0.14.1`, Git tag `v0.14.1`. Upgrade notes: `README.md`, [Version](README.md#version).
 
 - The HTTP port 7000 (`POST /process/_send`, no authentication) is removed: no known client, and the events it received were only written to the console by the Docker image, never stored.
 - `start.sh` waits up to 60 s for InfluxDB, then stops the container if it is unreachable, so that the restart policy tries again (0.14.0 waited 15 s for nothing and started without InfluxDB).
@@ -19,4 +21,4 @@
 
 ## 0.14.0 (March 2024)
 
-Latest published version: image `vertigoio/vertigo-analytics-server:0.14.0`, documented in `README.md`.
+Image `vertigoio/vertigo-analytics-server:0.14.0`, Git tag `v1.14.0` (typo in the tag name). Its installation guide is the `README.md` of the `main` branch before the 0.14.1 release (commit `da32646`).

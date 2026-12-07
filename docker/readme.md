@@ -23,7 +23,7 @@ docker image push <registry>/vertigo-analytics-server:<version>
 docker buildx imagetools create -t <registry>/vertigo-analytics-server:latest <registry>/vertigo-analytics-server:<version>
 ```
 
-`latest` is not moved automatically : move it for each published version, never for a test image. On Docker Hub (`vertigoio/vertigo-analytics-server`) it points to 0.14.0.
+`latest` is not moved automatically : move it for each published version, never for a test image. On Docker Hub (`vertigoio/vertigo-analytics-server`) it points to 0.14.1.
 
 ## Local development stack
 
