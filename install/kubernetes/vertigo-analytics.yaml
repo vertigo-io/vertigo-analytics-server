@@ -146,7 +146,7 @@ spec:
           readOnlyRootFilesystem: true
       containers:
       - name: vertigo-analytics-server
-        image: vertigoio/vertigo-analytics-server:0.14.0
+        image: vertigoio/vertigo-analytics-server:0.14.1
         env:
         - name: INFLUXDB_URL
           value: http://influxdb:8086
@@ -191,7 +191,7 @@ spec:
       - name: tmp
         emptyDir: {}
 ---
-# Only the analytics ports are reachable on the server pod (0.14.0 also listens on the unused HTTP port 7000)
+# Only the analytics ports are reachable on the server pod
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

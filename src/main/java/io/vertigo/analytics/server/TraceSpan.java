@@ -56,7 +56,7 @@ public final class TraceSpan {
 	/**
 	 * REGEX used to define rules on category, mesaures and tags.
 	 */
-	private static final Pattern PROCESS_CATEGORY_REGEX = Pattern.compile("[a-z]+");
+	private static final Pattern PROCESS_CATEGORY_REGEX = Pattern.compile("[a-z][a-z0-9]*"); // same as vertigo-core (since 4.2.0, for 's3')
 	private static final Pattern MEASURE_REGEX = Pattern.compile("[a-zA-Z][a-zA-Z0-9_-]+");
 	private static final Pattern TAG_REGEX = Pattern.compile("[a-zA-Z][a-zA-Z0-9_-]+");
 

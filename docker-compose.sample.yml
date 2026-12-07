@@ -31,7 +31,7 @@ services:
     restart: unless-stopped
 
   analytics:
-    image: vertigoio/vertigo-analytics-server:0.14.0
+    image: vertigoio/vertigo-analytics-server:0.14.1
     environment:
       - INFLUXDB_URL=http://influxdb:8086
       - INFLUXDB_TOKEN=${INFLUXDB_TOKEN}
