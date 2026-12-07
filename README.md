@@ -31,6 +31,7 @@ Known issues of 0.14.0:
 - Its `start.sh` does not really wait for InfluxDB (it waits 15 s for nothing, then starts anyway): the installation files of §5 make the startup wait for InfluxDB themselves.
 - It rejects trace categories containing a digit, such as `s3` of the S3 file store of vertigo-datastore 4.2 and later: the whole batch containing them is lost (§8).
 - It prints 3 harmless errors `Unable to locate appender "RollingFile"` at startup, and a verbose log4j status.
+- Its libraries have known vulnerabilities that a scan of the image reports: among them jackson-databind 2.16.1, which parses the JSON received on port 4563, and Jetty 11 and Freemarker, used only by the web UI `localUi` (§7.1), which `start.sh` does not start. The next version updates them (`CHANGELOG.md`).
 
 ## 1. Prerequisites
 
@@ -52,7 +53,7 @@ Known issues of 0.14.0:
 
 | Path in the image | Content |
 |---|---|
-| `/usr/app/bin/vertigo-analytics-server-0.14.0-jar-with-dependencies.jar` | the server |
+| `/usr/app/bin/vertigo-analytics-server-0.14.0-jar-with-dependencies.jar` | the server; it also contains the web UI `localUi`, not started (§7.1) |
 | `/usr/app/bin/start.sh` | entrypoint: starts the listeners 4562 and 4563 (see [Version](#version)) |
 | `/usr/app/conf/log4j2.xml` | routing of the received events to InfluxDB (§6) |
 
@@ -63,6 +64,7 @@ Known issues of 0.14.0:
 | **4563** | `log4j2json-gz` | JSON, gzip. **Default of Vertigo applications** (since Vertigo 4.1.0) | yes |
 | 4562 | `log4j2` | serialized Java objects (filtered by a class allow-list), not compressed | only for applications configured with `jsonLayout: false` |
 | 7000 | HTTP | unused (see [Version](#version)) | **never**; on Kubernetes block it with a `NetworkPolicy` (provided) |
+| *(chosen, ex. 8443)* | `localUi`, only when started (§7.1) | HTTPS web UI, no authentication | **never**: `127.0.0.1` or an administration network only |
 
 On the application side, the port must match the format settings of the connector, which refuses inconsistent combinations at startup:
 
@@ -86,6 +88,7 @@ The server closes a connection that stays silent for 5 minutes; the connector re
 | `JAVA_TOOL_OPTIONS` | *(none)* | JVM options, ex. `-XX:MaxRAMPercentage=75` or `-Xmx512m` |
 | `TEMPO_URL` | `http://localhost:14250` | only if the Tempo appender is enabled (§6) |
 | `KEYSTORE_URL`, `KEYSTORE_PASSWORD`, `TRUSTSTORE_URL`, `TRUSTSTORE_PASSWORD` | `KEYSTORE_URL`: `/opt/analytics/ssl/keystore.p12`; others: none | only for the `log4j2jsonSsl` listener (§7) |
+| `APP_NAME`, `SSL_KEY_ALIAS`, and `KEYSTORE_URL`, `KEYSTORE_PASSWORD` | *(required by `localUi`)* | only for the web UI `localUi` (§7.1); there `KEYSTORE_URL` is a URL (`file:///...`) |
 
 The token is read at startup: restart the server after changing it.
 
@@ -186,7 +189,7 @@ The server takes its arguments by groups of three: `<type> <port> <log4j2 config
 | `log4j2json-gz` | JSON, gzip |
 | `log4j2jsonSsl` | JSON, gzip, TLS 1.2 (keystore `KEYSTORE_URL`, PKCS12). Encrypts but does not authenticate the clients, and the Vertigo connector has no TLS option: for other log4j2 clients only |
 | `log4net` | log4net events from .NET applications, with `log4net_log4j2.xml` (not in the image: mount it) |
-| `localUi` | web UI of vertigo-dashboard on the given port (TLS: `KEYSTORE_URL`, `KEYSTORE_PASSWORD`, `SSL_KEY_ALIAS`; `APP_NAME`): not covered by this guide |
+| `localUi` | HTTPS web UI of vertigo-dashboard on the given port, **no authentication** (§7.1) |
 
 - An unknown type is silently ignored, and the server then runs without this listener.
 - `log4net` and `localUi` block the start: put them in the last group.
@@ -196,6 +199,46 @@ The server takes its arguments by groups of three: `<type> <port> <log4j2 config
       entrypoint: ["java", "-Djava.awt.headless=true", "-cp", "/usr/app/bin/vertigo-analytics-server-0.14.0-jar-with-dependencies.jar",
                    "io.vertigo.analytics.server.AnalyticsServerStarter", "log4j2json-gz", "4563", "/usr/app/conf/log4j2.xml"]
   ```
+
+### 7.1 Web UI (`localUi`)
+
+`localUi` serves the pages of the vertigo-dashboard module, at `https://<host>:<port>/dashboard/`: a view of **one** application, read from its bucket, without Grafana. Health checks and metrics (`vertigo-commons`), tasks (`vertigo-dynamo`), web services (`vertigo-vega`) and pages (`vertigo-ui`).
+
+It is in the jar of the image, but `start.sh` does not start it. It is meant for a punctual look, on an administration network:
+
+- **No authentication**: the pages and their data API (`/api/dashboard/data/...`) answer anyone who reaches the port. The API builds its InfluxDB queries from the request parameters: assume that a user can read every bucket the token can read.
+- It runs on Jetty 11, past its end of community support, and Freemarker: only this listener uses them, so their known vulnerabilities matter only while it runs.
+- So: bind its port to `127.0.0.1` (or an administration network), never publish it, stop it after use, and give it its own **read-only** token: `influx auth create --org vertigo --read-orgs --read-buckets` (`read-orgs` is required: without it the UI does not start).
+
+Settings, environment variables, all required:
+
+| Variable | Usage |
+|---|---|
+| `APP_NAME` | the bucket to display: `<appName>[-<env>]` (§8) |
+| `KEYSTORE_URL` | PKCS12 keystore, as a URL: `file:///ssl/keystore.p12`. TLS cannot be disabled |
+| `KEYSTORE_PASSWORD` | password of the keystore and of the key |
+| `SSL_KEY_ALIAS` | alias of the key in the keystore |
+| `INFLUXDB_URL`, `INFLUXDB_TOKEN`, `INFLUXDB_ORG` | as for the listeners (§4) |
+
+The certificate must contain the host name typed in the browser: another name, such as the IP address, gets `400 Invalid SNI`. For a look from the host itself, a self-signed certificate for `localhost` is enough:
+
+```sh
+keytool -genkeypair -alias localui -keyalg RSA -keysize 2048 -validity 30 -dname CN=localhost -ext SAN=dns:localhost \
+  -storetype PKCS12 -keystore keystore.p12 -storepass <password> -keypass <password>
+```
+
+Run it in a separate, temporary container, next to the server (Ctrl+C stops it). Ex. with the network of `docker-compose.sample.yml` (`docker network ls` gives its name):
+
+```sh
+docker run --rm -p 127.0.0.1:8443:8443 --network <compose network> -v "$PWD/keystore.p12:/ssl/keystore.p12:ro" \
+  -e INFLUXDB_URL=http://influxdb:8086 -e INFLUXDB_TOKEN=<read-only token> -e INFLUXDB_ORG=vertigo -e APP_NAME=<bucket> \
+  -e KEYSTORE_URL=file:///ssl/keystore.p12 -e KEYSTORE_PASSWORD=<password> -e SSL_KEY_ALIAS=localui \
+  --entrypoint java vertigoio/vertigo-analytics-server:0.14.0 -Djava.awt.headless=true \
+  -cp /usr/app/bin/vertigo-analytics-server-0.14.0-jar-with-dependencies.jar \
+  io.vertigo.analytics.server.AnalyticsServerStarter localUi 8443 /usr/app/conf/log4j2.xml
+```
+
+then open `https://localhost:8443/dashboard/`. On Kubernetes: `kubectl port-forward` to such a pod, never a `Service` exposed outside the cluster.
 
 ## 8. Application side
 
@@ -250,7 +293,7 @@ boot:
 - **Monitoring**: the TCP port 4563; the server logs (`error writing log to influxdb`); the date of the last point of each bucket. The server has no HTTP health endpoint.
 - **Upgrade, rollback**: change the image tag (or the jar link) and restart. The applications buffer their events meanwhile (§8). The server has no data to migrate.
 - **Backup**: back up InfluxDB (`influx backup`).
-- **Security**: the listeners have no authentication. Open them to the application hosts only, do not publish 4562 unless needed, give the server a dedicated token (§1). Never publish port 7000.
+- **Security**: the listeners have no authentication. Open them to the application hosts only, do not publish 4562 unless needed, give the server a dedicated token (§1). Never publish port 7000, nor the port of the web UI `localUi` (§7.1).
 - **Sizing**: no reference measurement. The examples give 256 Mi to 512 Mi to the server (one thread per connected node) and 256 Mi to 1 Gi to InfluxDB; the volume of InfluxDB depends on the traffic of the applications and on the retention.
 
 ## 12. Troubleshooting
