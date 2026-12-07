@@ -8,7 +8,6 @@
 - No more `Unable to locate appender "RollingFile"` errors at startup, log4j status `WARN`.
 - The server refuses a number of arguments that is not a multiple of three.
 - `e2e/run.sh`: end-to-end test (Docker only), from a Vertigo application to InfluxDB.
-- The InfluxDB points carry a `dataSlot` tag, taking the values 1 to 19 in turn, to downsample data with InfluxDB tasks. It multiplies the number of series by 19.
 - The trace points no longer have a `name` field: the name stays a tag.
 - Null values are not sent to InfluxDB: null tags and metadata of a trace are skipped, other null strings are sent empty.
 

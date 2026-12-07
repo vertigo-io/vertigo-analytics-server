@@ -25,10 +25,6 @@ public class InfluxdbUtil {
 	private static final String TAG_NAME = "name";
 	private static final String TAG_LOCATION = "location";
 	private static final AtomicInteger nanoSeq = new AtomicInteger(); //% 99999
-	private static final AtomicInteger tracesSlotSeq = new AtomicInteger(); // slot/partitioning tag for easy downscale traces % 19
-	private static final AtomicInteger healthSlotSeq = new AtomicInteger(); // slot/partitioning tag for easy downscale heath % 19
-	private static final AtomicInteger metricsSlotSeq = new AtomicInteger(); // slot/partitioning tag for easy downscale metrics % 19
-	private static final String TAG_DATA_SLOT = "dataSlot";
 
 	private InfluxdbUtil() {
 		// Util
@@ -50,7 +46,6 @@ public class InfluxdbUtil {
 				.addField("message", messageToStore)
 				.addTag("location", host)
 				.addTag("name", healthCheck.name())
-				.addTag(TAG_DATA_SLOT, nextHealthSlotRoundRobin())
 				.addTag("checker", healthCheck.checker())
 				.addTag("module", healthCheck.module())
 				.addTag("feature", healthCheck.feature())
@@ -71,14 +66,13 @@ public class InfluxdbUtil {
 				.addField("value", metric.value())
 				.addTag("location", host)
 				.addTag("name", metric.name())
-				.addTag(TAG_DATA_SLOT, nextMetricsSlotRoundRobin())
 				.addTag("module", moduleToStore)
 				.addTag("feature", metric.feature()));
 	}
 
 	public static List<Point> processToPoints(final TraceSpan process, final String host) {
 		final List<Point> points = new ArrayList<>();
-		flatProcess(process, new Stack<>(), points, host, nextTraceSlotRoundRobin());
+		flatProcess(process, new Stack<>(), points, host);
 		return points;
 	}
 
@@ -95,7 +89,7 @@ public class InfluxdbUtil {
 		}
 	}
 
-	private static Point processToPoint(final TraceSpan process, final VisitState visitState, final String host, final String traceSlot) {
+	private static Point processToPoint(final TraceSpan process, final VisitState visitState, final String host) {
 		final Map<String, Object> countFields = visitState.getCountsByCategory().entrySet().stream()
 				.collect(Collectors.toMap(entry -> entry.getKey() + "_count", (Function<? super Entry<String, Integer>, ? extends Object>) Entry::getValue));
 		final Map<String, Object> durationFields = visitState.getDurationsByCategory().entrySet().stream()
@@ -124,7 +118,6 @@ public class InfluxdbUtil {
 				.time(epochMilliToUniqueInstant(Instant.ofEpochMilli(process.getStart())), WritePrecision.NS)
 				.addTag(TAG_NAME, properString(process.getName()))
 				.addTag(TAG_LOCATION, host)
-				.addTag(TAG_DATA_SLOT, String.valueOf(traceSlot))
 				.addTags(properedTags)
 				.addField("duration", process.getDurationMillis())
 				.addField("subprocesses", process.getChildSpans().size())
@@ -136,18 +129,18 @@ public class InfluxdbUtil {
 				.addFields((Map) properedMetadatas);
 	}
 
-	private static VisitState flatProcess(final TraceSpan process, final Stack<String> upperCategory, final List<Point> points, final String host, final String traceSlot) {
+	private static VisitState flatProcess(final TraceSpan process, final Stack<String> upperCategory, final List<Point> points, final String host) {
 		final VisitState visitState = new InfluxdbUtil.VisitState(upperCategory);
 		process.getChildSpans().stream()
 				.forEach(subProcess -> {
 					visitState.push(subProcess);
 					//on descend => stack.push
-					final VisitState childVisiteState = flatProcess(subProcess, upperCategory, points, host, traceSlot);
+					final VisitState childVisiteState = flatProcess(subProcess, upperCategory, points, host);
 					visitState.merge(childVisiteState);
 					//on remonte => stack.poll
 					visitState.pop();
 				});
-		points.add(processToPoint(process, visitState, host, traceSlot));
+		points.add(processToPoint(process, visitState, host));
 		return visitState;
 
 	}
@@ -219,18 +212,6 @@ public class InfluxdbUtil {
 	private static Instant epochMilliToUniqueInstant(final Instant measureTime) {
 		final var nano = nanoSeq.updateAndGet(i -> ++i % 99999) + 1;
 		return measureTime.plusNanos(nano);
-	}
-
-	private static String nextTraceSlotRoundRobin() {
-		return String.valueOf(tracesSlotSeq.updateAndGet(i -> ++i % 19) + 1);
-	}
-
-	private static String nextMetricsSlotRoundRobin() {
-		return String.valueOf(metricsSlotSeq.updateAndGet(i -> ++i % 19) + 1);
-	}
-
-	private static String nextHealthSlotRoundRobin() {
-		return String.valueOf(healthSlotSeq.updateAndGet(i -> ++i % 19) + 1);
 	}
 
 }
